@@ -1,0 +1,41 @@
+name: Update cask
+
+# Keeps the cask in sync with the latest copilot-credits release. Runs hourly and
+# on demand. Reads the app repo's latest release (public, no auth) and pushes the
+# bump using this tap's own GITHUB_TOKEN — no personal access token required.
+#
+# For an immediate bump right after publishing a release:
+#   gh workflow run update-cask.yml --repo hectorluisjr/homebrew-tap
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bump cask to latest app release
+        run: |
+          set -euo pipefail
+          latest="$(curl -fsSL https://api.github.com/repos/hectorluisjr/copilot-credits/releases/latest \
+                    | grep -o '"tag_name": *"[^"]*"' | head -1 | sed 's/.*"\(v[^"]*\)".*/\1/')"
+          version="${latest#v}"
+          if [ -z "$version" ]; then echo "No release found; nothing to do."; exit 0; fi
+
+          file="Casks/copilot-credits.rb"
+          current="$(grep -o 'version "[^"]*"' "$file" | head -1 | sed 's/version "\(.*\)"/\1/')"
+          echo "latest=$version current=$current"
+          if [ "$version" = "$current" ]; then echo "Already up to date."; exit 0; fi
+
+          sed -i "s/version \"$current\"/version \"$version\"/" "$file"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Bump copilot-credits to $version"
+          git push
